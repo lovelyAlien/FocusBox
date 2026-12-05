@@ -1,6 +1,51 @@
 import AppKit
 import Carbon
 
+// 집중 영역을 고르는 동안에만 마우스를 받는 어두운 막.
+final class SelectionView: NSView {
+    var onSelect: ((NSRect) -> Void)?
+    private var start: NSPoint?
+    private var selection = NSRect.zero
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
+    override func mouseDown(with event: NSEvent) {
+        start = convert(event.locationInWindow, from: nil)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start else { return }
+        let end = convert(event.locationInWindow, from: nil)
+        selection = NSRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                           width: abs(end.x - start.x), height: abs(end.y - start.y))
+            .intersection(bounds)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        // 클릭이나 아주 작은 드래그는 무시하고 다시 그리게 둔다.
+        if selection.width >= 20, selection.height >= 20 {
+            onSelect?(selection)
+        } else {
+            selection = .zero
+            needsDisplay = true
+        }
+        start = nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.25).setFill()
+        bounds.fill()
+        guard !selection.isEmpty else { return }
+        // 완전히 투명하면 마우스가 통과하므로 아주 옅게 남긴다.
+        NSColor.white.withAlphaComponent(0.05).setFill()
+        selection.fill(using: .copy)
+        NSColor.white.setStroke()
+        NSBezierPath(rect: selection).stroke()
+    }
+}
+
 final class ReadingLine: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let line = NSPanel(
@@ -10,6 +55,14 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
     private let toggle = NSMenuItem(title: "읽기 가이드", action: #selector(toggleLine), keyEquivalent: "")
     private let pin = NSMenuItem(title: "읽기선 고정", action: #selector(togglePin), keyEquivalent: "")
     private let defaults = UserDefaults.standard
+    private var selectionPanels: [NSPanel] = []
+    private var blurPanel: NSPanel?
+    private var blurDim: NSView?
+    private var blurDensity = 0.5  // 0 옅게 ~ 1 짙게
+    private var modifierTimer: Timer?
+    private var modifiersSince: TimeInterval?
+    private var awaitingModifierRelease = false
+    private var escapeKey: EventHotKeyRef?
     private var timer: Timer?
     private var hotKeyHandler: EventHandlerRef?
     private var hotKeys: [EventHotKeyRef] = []
@@ -22,12 +75,14 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         band = defaults.bool(forKey: "band")
         startsAtCursor = defaults.bool(forKey: "startsAtCursor")
+        blurDensity = defaults.object(forKey: "blurDensity") as? Double ?? 0.5
 
         line.isOpaque = false
         line.hasShadow = false
         line.ignoresMouseEvents = true
         line.hidesOnDeactivate = false
-        line.level = .floating
+        // 집중 영역의 블러(.floating)보다 위에 그린다.
+        line.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         line.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         updateColor()
 
@@ -61,15 +116,28 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
                    values: [0, 1], selected: band ? 1 : 0, action: #selector(selectStyle(_:)))
         addOptions(to: menu, title: "시작 위치", labels: ["화면 왼쪽 끝", "마우스 커서"],
                    values: [0, 1], selected: startsAtCursor ? 1 : 0, action: #selector(selectStart(_:)))
+        addDensitySlider(to: menu)
+        // action이 없는 항목은 비활성 안내 문구로 보인다.
+        menu.addItem(withTitle: "집중 영역: ⌃⌥ 누른 채 드래그, Esc 해제", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
         installShortcuts()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(endFocus),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
+        // 전역 키 이벤트 감시는 손쉬운 사용 권한이 필요해서, 권한 없이 읽을 수 있는 상태를 주기적으로 확인한다.
+        let poll = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(pollModifiers), userInfo: nil, repeats: true)
+        RunLoop.main.add(poll, forMode: .common)
+        modifierTimer = poll
         updateVisibility()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        modifierTimer?.invalidate()
+        endFocus()
         for key in hotKeys { UnregisterEventHotKey(key) }
         if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
     }
@@ -87,6 +155,7 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
             switch key.id {
             case 1: delegate.toggleLine()
             case 2: delegate.togglePin()
+            case 4: delegate.endFocus()
             default: return OSStatus(eventNotHandledErr)
             }
             return noErr
@@ -121,6 +190,20 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
             option.state = value == selected ? .on : .off
         }
         item.submenu = submenu
+    }
+
+    private func addDensitySlider(to menu: NSMenu) {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 46))
+        let label = NSTextField(labelWithString: "블러 농도")
+        label.font = .menuFont(ofSize: 0)
+        label.frame = NSRect(x: 14, y: 24, width: 212, height: 18)
+        let slider = NSSlider(value: blurDensity, minValue: 0, maxValue: 1,
+                              target: self, action: #selector(changeDensity(_:)))
+        slider.frame = NSRect(x: 14, y: 3, width: 212, height: 20)
+        slider.setAccessibilityLabel("블러 농도")
+        view.addSubview(label)
+        view.addSubview(slider)
+        menu.addItem(withTitle: "블러 농도", action: nil, keyEquivalent: "").view = view
     }
 
     private func check(_ item: NSMenuItem) {
@@ -174,6 +257,119 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
         let refresh = Timer(timeInterval: 1.0 / 60, target: self, selector: #selector(updateLine), userInfo: nil, repeats: true)
         RunLoop.main.add(refresh, forMode: .common)
         timer = refresh
+    }
+
+    @objc private func pollModifiers() {
+        handleModifiers(NSEvent.modifierFlags, mouseDown: NSEvent.pressedMouseButtons != 0,
+                        now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func handleModifiers(_ flags: NSEvent.ModifierFlags, mouseDown: Bool, now: TimeInterval) {
+        guard flags.intersection([.control, .option, .command, .shift]) == [.control, .option] else {
+            modifiersSince = nil
+            awaitingModifierRelease = false
+            // 드래그 중에 키를 먼저 떼면 마우스를 놓을 때까지 기다린다.
+            if !mouseDown { endSelection() }
+            return
+        }
+        guard selectionPanels.isEmpty, !awaitingModifierRelease, !mouseDown else { return }
+        let since = modifiersSince ?? now
+        modifiersSince = since
+        // ⌃⌥⌘ 단축키를 누르는 도중에 화면이 깜빡이지 않게 잠깐 기다린다.
+        if now - since >= 0.15 { beginSelection() }
+    }
+
+    private func beginSelection() {
+        // 어느 모니터에서든 드래그할 수 있게 화면마다 선택 막을 띄운다.
+        for screen in NSScreen.screens {
+            let panel = makeFocusPanel(frame: screen.frame)
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+            let view = SelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            view.onSelect = { [weak self] rect in self?.blur(screen: screen, except: rect) }
+            panel.contentView = view
+            panel.orderFrontRegardless()
+            selectionPanels.append(panel)
+        }
+    }
+
+    private func endSelection() {
+        for panel in selectionPanels { panel.orderOut(nil) }
+        selectionPanels = []
+    }
+
+    @objc private func endFocus() {
+        endSelection()
+        blurPanel?.orderOut(nil)
+        blurPanel = nil
+        blurDim = nil
+        if let escapeKey { UnregisterEventHotKey(escapeKey) }
+        escapeKey = nil
+    }
+
+    private func blur(screen: NSScreen, except hole: NSRect) {
+        endSelection()
+        awaitingModifierRelease = true
+        // Esc가 유일한 해제 방법이므로 등록하지 못하면 블러를 켜지 않는다.
+        if escapeKey == nil {
+            let result = RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x524C494E, id: 4),
+                                             GetApplicationEventTarget(), 0, &escapeKey)
+            guard result == noErr, hotKeyHandler != nil else {
+                NSSound.beep()
+                endFocus()
+                return
+            }
+        }
+        let bounds = NSRect(origin: .zero, size: screen.frame.size)
+        let mask = NSImage(size: bounds.size, flipped: false) { rect in
+            NSColor.black.setFill()
+            rect.fill()
+            hole.fill(using: .clear)
+            return true
+        }
+        let effect = NSVisualEffectView(frame: bounds)
+        effect.material = .fullScreenUI
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.maskImage = mask
+        // maskImage는 하위 뷰를 가리지 않으므로 어둡게 덮는 층에도 같은 모양을 쓴다.
+        let dim = NSImageView(frame: bounds)
+        dim.image = mask
+        let content = NSView(frame: bounds)
+        content.addSubview(effect)
+        content.addSubview(dim)
+        let panel = makeFocusPanel(frame: screen.frame)
+        panel.ignoresMouseEvents = true
+        panel.contentView = content
+        blurPanel?.orderOut(nil)
+        blurPanel = panel
+        blurDim = dim
+        applyBlurDensity()
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func changeDensity(_ slider: NSSlider) {
+        blurDensity = slider.doubleValue
+        defaults.set(blurDensity, forKey: "blurDensity")
+        applyBlurDensity()
+    }
+
+    // shortcut: 시스템 블러는 반경을 바꿀 수 없어 투명도와 어둡기로 조절한다. 반경 조절이 필요하면 화면 캡처 방식이 필요하다.
+    private func applyBlurDensity() {
+        // 가운데까지는 블러가 진해지고, 그 뒤로는 어둡기가 더해진다. 최솟값에서도 박스는 구분되게 남긴다.
+        blurPanel?.alphaValue = min(1, 0.3 + blurDensity * 1.4)
+        blurDim?.alphaValue = max(0, blurDensity - 0.5) * 1.4
+    }
+
+    private func makeFocusPanel(frame: NSRect) -> NSPanel {
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.level = .floating
+        panel.collectionBehavior = line.collectionBehavior
+        return panel
     }
 
     @objc private func updateLine() {
