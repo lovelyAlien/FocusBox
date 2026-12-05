@@ -5,7 +5,8 @@ FocusBox는 드래그한 영역 밖을 블러 처리해 읽기에 집중하게 �
 ## 구조
 
 - `FocusBox.swift`는 AppKit 진입점과 메뉴, 선택·블러 오버레이, Carbon `Esc` 단축키를 구현한다.
-- `FocusBox.app/Contents/Info.plist`는 번들 ID(`local.focusbox.app`), 버전, 메뉴 막대 앱 설정을 정의한다.
+- `FocusBox.app/Contents/Info.plist`는 번들 ID(`com.lovelyalien.focusbox`), 버전, 메뉴 막대 앱 설정을 정의한다.
+- `FocusBox.entitlements`는 App Store 빌드의 App Sandbox 권한이다. 서명할 때 `com.apple.application-identifier`와 `com.apple.developer.team-identifier`를 임시 복사본에 더한다.
 - `FocusBox.app/Contents/Resources/FocusBox.icns`는 앱 아이콘이다. 메뉴 막대 아이콘은 Swift 코드에서 그린다.
 
 ## 로컬 빌드
@@ -24,7 +25,7 @@ codesign --force --sign - "$build_dir/FocusBox.app"
 codesign --verify --strict "$build_dir/FocusBox.app"
 ```
 
-실행 검증 시 기존 인스턴스를 종료한 뒤 검증용 앱을 연다. 메뉴 막대 아이콘을 확인하고, `⌃⌥`를 누른 채 드래그한 박스 밖만 블러 처리되는지, 다시 드래그하면 박스가 교체되는지, 블러 농도 슬라이더, 다른 모니터는 그대로인지, 클릭·스크롤 통과와 `Esc` 해제를 확인한다. 가능하면 여러 모니터에서도 확인한다.
+실행 검증 시 기존 인스턴스를 종료한 뒤 검증용 앱을 연다. 첫 실행 안내 창이 한 번만 뜨는지(`defaults delete com.lovelyalien.focusbox didShowUsage`로 초기화), 메뉴 막대 아이콘과 메뉴의 사용 방법을 확인하고, `⌃⌥`를 누른 채 드래그한 박스 밖만 블러 처리되는지, 다시 드래그하면 박스가 교체되는지, 블러 농도 슬라이더, 다른 모니터는 그대로인지, 클릭·스크롤 통과와 `Esc` 해제를 확인한다. 가능하면 여러 모니터에서도 확인한다.
 
 ## 배포
 

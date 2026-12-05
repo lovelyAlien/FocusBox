@@ -7,7 +7,7 @@
 	<key>CFBundleIconFile</key>
 	<string>FocusBox.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.focusbox.app</string>
+	<string>com.lovelyalien.focusbox</string>
 	<key>CFBundleName</key>
 	<string>FocusBox</string>
 	<key>CFBundlePackageType</key>
@@ -16,6 +16,10 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>LSUIElement</key>
