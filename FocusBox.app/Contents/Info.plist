@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>ReadingLine</string>
+	<string>FocusBox</string>
 	<key>CFBundleIconFile</key>
-	<string>ReadingLine.icns</string>
+	<string>FocusBox.icns</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.readingline.guide</string>
+	<string>local.focusbox.app</string>
 	<key>CFBundleName</key>
-	<string>ReadingLine</string>
+	<string>FocusBox</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
