@@ -63,6 +63,7 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
     private var modifiersSince: TimeInterval?
     private var awaitingModifierRelease = false
     private var escapeKey: EventHotKeyRef?
+    private var heldEscapeKey: EventHotKeyRef?  // 드래그 직후 ⌃⌥를 누른 채 누르는 Esc
     private var timer: Timer?
     private var hotKeyHandler: EventHandlerRef?
     private var hotKeys: [EventHotKeyRef] = []
@@ -304,6 +305,10 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
         blurDim = nil
         if let escapeKey { UnregisterEventHotKey(escapeKey) }
         escapeKey = nil
+        if let heldEscapeKey { UnregisterEventHotKey(heldEscapeKey) }
+        heldEscapeKey = nil
+        // 키를 누른 채 해제해도 선택 막이 바로 다시 뜨지 않게 한다.
+        awaitingModifierRelease = true
     }
 
     private func blur(screen: NSScreen, except hole: NSRect) {
@@ -318,6 +323,9 @@ final class ReadingLine: NSObject, NSApplicationDelegate {
                 endFocus()
                 return
             }
+            RegisterEventHotKey(UInt32(kVK_Escape), UInt32(controlKey | optionKey),
+                                EventHotKeyID(signature: 0x524C494E, id: 4),
+                                GetApplicationEventTarget(), 0, &heldEscapeKey)
         }
         let bounds = NSRect(origin: .zero, size: screen.frame.size)
         let mask = NSImage(size: bounds.size, flipped: false) { rect in
