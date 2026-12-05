@@ -46,6 +46,14 @@ final class SelectionView: NSView {
     }
 }
 
+// 메뉴와 첫 실행 안내에서 함께 쓴다.
+let usageText = """
+1. Control(⌃) + Option(⌥)을 누른 채
+2. 읽을 부분을 마우스로 드래그
+3. 끝낼 때는 Esc
+다시 드래그하면 영역이 바뀝니다.
+"""
+
 final class FocusBox: NSObject, NSApplicationDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let defaults = UserDefaults.standard
@@ -86,9 +94,9 @@ final class FocusBox: NSObject, NSApplicationDelegate {
         status.button?.toolTip = "FocusBox"
         status.button?.setAccessibilityLabel("FocusBox")
         let menu = NSMenu()
+        addUsage(to: menu)
+        menu.addItem(.separator())
         addDensitySlider(to: menu)
-        // action이 없는 항목은 비활성 안내 문구로 보인다.
-        menu.addItem(withTitle: "집중 영역: ⌃⌥ 누른 채 드래그, Esc 해제", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
@@ -101,6 +109,20 @@ final class FocusBox: NSObject, NSApplicationDelegate {
         let poll = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(pollModifiers), userInfo: nil, repeats: true)
         RunLoop.main.add(poll, forMode: .common)
         modifierTimer = poll
+        // 창이 없는 앱이라 처음에는 실행됐는지, 어떻게 쓰는지 알 수 없다.
+        if !defaults.bool(forKey: "didShowUsage") {
+            DispatchQueue.main.async { self.showUsageOnce() }
+        }
+    }
+
+    private func showUsageOnce() {
+        defaults.set(true, forKey: "didShowUsage")
+        let alert = NSAlert()
+        alert.messageText = "FocusBox 사용 방법"
+        alert.informativeText = usageText + "\n\n이 안내는 메뉴 막대의 FocusBox 아이콘에서 다시 볼 수 있습니다."
+        alert.addButton(withTitle: "확인")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -119,17 +141,39 @@ final class FocusBox: NSObject, NSApplicationDelegate {
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &hotKeyHandler)
     }
 
+    private func addUsage(to menu: NSMenu) {
+        // 비활성 메뉴 항목은 흐리게 그려지므로 직접 만든 뷰로 또렷하게 보여 준다.
+        let title = NSTextField(labelWithString: "사용 방법")
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        let steps = NSTextField(labelWithString: usageText)
+        steps.font = .menuFont(ofSize: 0)
+        let size = steps.fittingSize
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: max(260, size.width + 28), height: size.height + 34))
+        steps.frame = NSRect(x: 14, y: 6, width: size.width, height: size.height)
+        title.frame = NSRect(x: 14, y: size.height + 10, width: 232, height: 18)
+        view.addSubview(title)
+        view.addSubview(steps)
+        menu.addItem(withTitle: "사용 방법", action: nil, keyEquivalent: "").view = view
+    }
+
     private func addDensitySlider(to menu: NSMenu) {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 46))
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 46))
         let label = NSTextField(labelWithString: "블러 농도")
         label.font = .menuFont(ofSize: 0)
-        label.frame = NSRect(x: 14, y: 24, width: 212, height: 18)
+        label.frame = NSRect(x: 14, y: 24, width: 232, height: 18)
         let slider = NSSlider(value: blurDensity, minValue: 0, maxValue: 1,
                               target: self, action: #selector(changeDensity(_:)))
-        slider.frame = NSRect(x: 14, y: 3, width: 212, height: 20)
+        slider.frame = NSRect(x: 48, y: 3, width: 164, height: 20)
         slider.setAccessibilityLabel("블러 농도")
         view.addSubview(label)
         view.addSubview(slider)
+        for (text, x) in [("옅게", CGFloat(14)), ("짙게", 218)] {
+            let end = NSTextField(labelWithString: text)
+            end.font = .menuFont(ofSize: NSFont.smallSystemFontSize)
+            end.textColor = .secondaryLabelColor
+            end.frame = NSRect(x: x, y: 5, width: 32, height: 16)
+            view.addSubview(end)
+        }
         menu.addItem(withTitle: "블러 농도", action: nil, keyEquivalent: "").view = view
     }
 
