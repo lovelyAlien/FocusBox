@@ -48,7 +48,7 @@ final class SelectionView: NSView {
 
 // 메뉴와 첫 실행 안내에서 함께 쓴다.
 let usageText = """
-1. Control(⌃) + Option(⌥)을 누른 채
+1. Control(⌃) + Option(⌥) + Command(⌘)을 누른 채
 2. 읽을 부분을 마우스로 드래그
 3. 끝낼 때는 Esc
 다시 드래그하면 영역이 바뀝니다.
@@ -65,7 +65,7 @@ final class FocusBox: NSObject, NSApplicationDelegate {
     private var modifiersSince: TimeInterval?
     private var awaitingModifierRelease = false
     private var escapeKey: EventHotKeyRef?
-    private var heldEscapeKey: EventHotKeyRef?  // 드래그 직후 ⌃⌥를 누른 채 누르는 Esc
+    private var heldEscapeKey: EventHotKeyRef?  // 드래그 직후 ⌃⌥⌘를 누른 채 누르는 Esc
     private var hotKeyHandler: EventHandlerRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -183,7 +183,7 @@ final class FocusBox: NSObject, NSApplicationDelegate {
     }
 
     func handleModifiers(_ flags: NSEvent.ModifierFlags, mouseDown: Bool, now: TimeInterval) {
-        guard flags.intersection([.control, .option, .command, .shift]) == [.control, .option] else {
+        guard flags.intersection([.control, .option, .command, .shift]) == [.control, .option, .command] else {
             modifiersSince = nil
             awaitingModifierRelease = false
             // 드래그 중에 키를 먼저 떼면 마우스를 놓을 때까지 기다린다.
@@ -193,7 +193,7 @@ final class FocusBox: NSObject, NSApplicationDelegate {
         guard selectionPanels.isEmpty, !awaitingModifierRelease, !mouseDown else { return }
         let since = modifiersSince ?? now
         modifiersSince = since
-        // 다른 앱의 ⌃⌥ 조합 단축키를 누를 때 화면이 깜빡이지 않게 잠깐 기다린다.
+        // 다른 앱의 ⌃⌥⌘ 조합 단축키를 누를 때 화면이 깜빡이지 않게 잠깐 기다린다.
         if now - since >= 0.15 { beginSelection() }
     }
 
@@ -240,7 +240,7 @@ final class FocusBox: NSObject, NSApplicationDelegate {
                 endFocus()
                 return
             }
-            RegisterEventHotKey(UInt32(kVK_Escape), UInt32(controlKey | optionKey),
+            RegisterEventHotKey(UInt32(kVK_Escape), UInt32(controlKey | optionKey | cmdKey),
                                 EventHotKeyID(signature: 0x46424F58, id: 1),
                                 GetApplicationEventTarget(), 0, &heldEscapeKey)
         }

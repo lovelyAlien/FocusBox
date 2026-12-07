@@ -14,7 +14,7 @@ FocusBox: Blur Reader
 FocusBox는 드래그한 영역만 또렷하게 남기고 바깥을 흐리게 만드는 메뉴 막대 앱입니다.
 
 사용 방법
-1. Control(⌃) + Option(⌥)을 누른 채
+1. Control(⌃) + Option(⌥) + Command(⌘)을 누른 채
 2. 읽을 부분을 마우스로 드래그
 3. 끝낼 때는 Esc
 다시 드래그하면 영역이 바뀝니다.
@@ -49,7 +49,7 @@ FocusBox는 드래그한 영역만 또렷하게 남기고 바깥을 흐리게 �
 FocusBox is a menu bar only app (LSUIElement); it has no Dock icon or main window. On first launch it shows a short usage guide.
 
 How to test:
-1. Hold Control + Option, then drag a rectangle anywhere on screen.
+1. Hold Control + Option + Command, then drag a rectangle anywhere on screen.
 2. Everything outside the rectangle on that display is blurred. Clicks and scrolling pass through.
 3. Press Esc to dismiss.
 4. Click the menu bar icon to adjust blur intensity or quit.
